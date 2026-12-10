@@ -306,6 +306,11 @@ export default function ImportPage() {
               <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" /> For Aadhaar, only the last 4 digits are kept unless you type the full number.
             </li>
           </ul>
+          <p className="rounded-xl border border-brand-100 bg-brand-50/60 p-3 text-slate-700">
+            <span className="font-medium text-slate-900">Tip: choose many at once.</span> In Google’s window, tick each file (or hold <kbd className="rounded border bg-white px-1">Ctrl</kbd> and
+            click). Open a folder and press <kbd className="rounded border bg-white px-1">Ctrl</kbd> + <kbd className="rounded border bg-white px-1">A</kbd> to choose everything in it. On a
+            phone, press and hold the first file, then tap the others.
+          </p>
           {!pickerReady && <Alert tone="warning">Import is not switched on for this DocVault yet. The person who runs DocVault needs to add Google’s file-picker key.</Alert>}
           {error && <Alert>{error}</Alert>}
           <button type="button" className="btn-primary" disabled={!pickerReady} onClick={() => void choose()} data-testid="choose-files">
