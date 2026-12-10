@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { CalendarClock, Clock, Plus, Settings, Users } from 'lucide-react'
+import { CalendarClock, Clock, FolderInput, Plus, Settings, Users } from 'lucide-react'
 import { useAuth } from '@/auth/AuthProvider'
 import { Alert, Loading } from '@/components/ui/bits'
 import { DocumentList, PersonTile } from '@/documents/parts'
@@ -8,6 +8,7 @@ import { useReference } from '@/data/ReferenceProvider'
 import { FAMILY, needsAttention } from '@/lib/docs'
 import { relationLabel } from '@/lib/labels'
 import { useLoad } from '@/lib/useLoad'
+import { pickerReady } from '@/import/picker'
 
 /** Home: a tile per person (+ Family), what is expiring, and what was added lately. */
 export default function Home() {
@@ -54,6 +55,21 @@ export default function Home() {
               <Settings className="size-4" /> Add family members
             </Link>
           )}
+        </div>
+      )}
+
+      {!current.length && can('edit') && pickerReady && (
+        <div className="panel flex flex-col items-start gap-3 p-5 sm:flex-row sm:items-center" data-testid="import-offer">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
+            <FolderInput className="size-5" />
+          </span>
+          <div className="flex-1">
+            <p className="font-semibold text-slate-900">Already have documents in your Google Drive?</p>
+            <p className="text-sm text-slate-500">Pick them, DocVault reads them on this device, you check the list, and they are renamed and filed by person and category.</p>
+          </div>
+          <Link to="/import" className="btn-primary">
+            <FolderInput className="size-4" /> Import from Drive
+          </Link>
         </div>
       )}
 

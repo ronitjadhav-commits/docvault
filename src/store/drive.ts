@@ -135,6 +135,44 @@ export class Drive {
     if (!r.ok) throw new Error(`Google Drive did not move “${name}”. Please try again.`)
   }
 
+  /** a file the user picked (Import): whether DocVault may move it, or only copy it (someone else's file) */
+  async picked(id: string): Promise<{ id: string; name: string; mimeType: string; parents: string[]; size: number | null; movable: boolean; trashed: boolean } | null> {
+    const r = await this.call(`/drive/v3/files/${encodeURIComponent(id)}?fields=${encodeURIComponent('id,name,mimeType,parents,size,trashed,ownedByMe,capabilities(canEdit,canRename)')}`)
+    if (r.status === 404 || r.status === 403) return null
+    if (!r.ok) throw new Error(`Google Drive did not answer as expected (${r.status}). Please try again.`)
+    const f = (await r.json()) as { id: string; name: string; mimeType: string; parents?: string[]; size?: string; trashed?: boolean; ownedByMe?: boolean; capabilities?: { canEdit?: boolean; canRename?: boolean } }
+    return {
+      id: f.id,
+      name: f.name,
+      mimeType: f.mimeType,
+      parents: f.parents ?? [],
+      size: f.size ? Number(f.size) : null,
+      trashed: !!f.trashed,
+      movable: f.ownedByMe !== false && f.capabilities?.canEdit !== false && f.capabilities?.canRename !== false,
+    }
+  }
+
+  /** a copy of a file in another folder (Import, for a file DocVault may not move); gives the new file's id */
+  async copy(id: string, name: string, toFolder: string): Promise<string> {
+    const f = await this.json<{ id: string }>(
+      `/drive/v3/files/${encodeURIComponent(id)}/copy?fields=id`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, parents: [toFolder] }) },
+      'Google Drive (copy)',
+    )
+    return f.id
+  }
+
+  /** moves and renames a file; false when Google does not allow it (the caller then copies instead) */
+  async tryMove(id: string, name: string, toFolder: string, fromFolders: string[]): Promise<boolean> {
+    try {
+      await this.move(id, name, toFolder, fromFolders)
+      return true
+    } catch (e) {
+      if (e instanceof NeedGoogle || e instanceof DriveFull) throw e
+      return false
+    }
+  }
+
   /** to Drive's bin (restorable there for 30 days) */
   async trash(id: string): Promise<void> {
     const r = await this.call(`/drive/v3/files/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) })

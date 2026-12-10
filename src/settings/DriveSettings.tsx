@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { Download, FolderTree, HardDrive, LoaderCircle, Trash2, Unplug } from 'lucide-react'
+import { Link } from 'react-router'
+import { Download, FolderInput, FolderTree, HardDrive, LoaderCircle, Trash2, Unplug } from 'lucide-react'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { Alert, Panel } from '@/components/ui/bits'
 import { downloadCopy, tidyDocumentFiles } from '@/data/api'
+import { pickerReady } from '@/import/picker'
 import { useVault } from '@/store/VaultProvider'
 
 /** Settings → Google Drive: which Drive keeps this DocVault, tidy folders, download a copy, disconnect. */
@@ -39,6 +41,11 @@ export function DriveSettings() {
         {notice && <Alert tone="success">{notice}</Alert>}
         {error && <Alert>{error}</Alert>}
         <div className="flex flex-wrap gap-2">
+          {pickerReady && (
+            <Link to="/import" className="btn-primary h-9 px-3" data-testid="open-import">
+              <FolderInput className="size-4" /> Import from Drive
+            </Link>
+          )}
           <button
             type="button"
             className="btn-secondary h-9 px-3"

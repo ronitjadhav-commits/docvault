@@ -4,7 +4,7 @@
  */
 import { NeedGoogle } from '@/store/drive.ts'
 import * as R from '@/store/rules.ts'
-import type { VaultStore } from '@/store/vault.ts'
+import type { ImportPlan, VaultStore } from '@/store/vault.ts'
 import type { Category, DocInput, DocRow, DocType, FileRow, HistoryRow, Member } from '@/types'
 
 let active: VaultStore | null = null
@@ -114,6 +114,14 @@ export async function openDriveFile(file: FileRow): Promise<void> {
     throw e
   }
 }
+
+// import from Drive ------------------------------------------------------------------------------------------------
+/** the bytes of a file the user picked in Google's picker (read on this device, never sent to DocVault's server) */
+export const readPickedFile = (driveId: string) => run(() => vault().readPicked(driveId))
+/** Drive files that DocVault already keeps */
+export const knownDriveIds = () => vault().knownDriveIds()
+/** one checked row of the Import list: the document is made, its files renamed and moved (or copied) into place */
+export const importDocument = (plan: ImportPlan) => run(() => vault().importDocument(plan))
 
 export const fetchHistory = async (filter: { documentId?: string; limit?: number }): Promise<HistoryRow[]> => R.historyFor(data(), filter.documentId).slice(0, filter.limit ?? 100)
 

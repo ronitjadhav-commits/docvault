@@ -287,6 +287,11 @@ function checkDoc(v: VaultData, d: DocInput): DocInput {
   }
 }
 
+/** checks a document's details without saving (Import checks before it moves any file) */
+export function validateDocument(v: VaultData, input: DocInput): void {
+  checkDoc(v, input)
+}
+
 export function createDocument(v: VaultData, input: DocInput, renewedFrom: string | null = null): string {
   const d = checkDoc(v, input)
   const at = nowIso()
@@ -383,7 +388,10 @@ export function removeFile(v: VaultData, id: string): FileRow | null {
 
 /** Drive folder path and file name for a document's file: <Person or Family>/<Category>, "<Title> (<label>) - <name>" */
 export function placeFor(v: VaultData, documentId: string, label: string | null, fileName: string): { path: string[]; name: string } {
-  const doc = v.documents.find((d) => d.id === documentId)
+  return placeOf(v, v.documents.find((d) => d.id === documentId) ?? null, label, fileName)
+}
+/** the same, for a document that is about to be made (Import moves its files first) */
+export function placeOf(v: VaultData, doc: Pick<DocInput, 'member_id' | 'category_id' | 'title'> | null, label: string | null, fileName: string): { path: string[]; name: string } {
   const tidy = (s: string) => s.replace(/[\\/]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 100) || 'Unnamed'
   const person = doc?.member_id ? memberName(v, doc.member_id) : 'Family'
   const category = v.categories.find((c) => c.id === doc?.category_id)?.name ?? 'Other'

@@ -11,6 +11,7 @@ import DocumentPage from '@/pages/DocumentPage'
 import DocumentsPage from '@/pages/DocumentsPage'
 import ExpiringPage from '@/pages/ExpiringPage'
 import ForgotPassword from '@/pages/ForgotPassword'
+import ImportPage from '@/import/ImportPage'
 import Home from '@/pages/Home'
 import { Privacy, Terms } from '@/pages/Legal'
 import Login from '@/pages/Login'
@@ -59,6 +60,7 @@ export default function App() {
           <Route path="documents/:documentId/edit" element={<DocumentFormPage key="edit" mode="edit" />} />
           <Route path="documents/:documentId/renew" element={<DocumentFormPage key="renew" mode="renew" />} />
           <Route path="expiring" element={<ExpiringPage />} />
+          <Route path="import" element={<ImportPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="admin" element={<AdminPage />} />
           <Route path="*" element={<NotFound />} />

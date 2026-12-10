@@ -44,6 +44,10 @@ interface VaultValue {
   deleteAccount: (trashDrive: boolean) => Promise<void>
   /** true when this DocVault was just made (first visit) */
   justCreated: boolean
+  /** Google's Drive key while the DocVault is open (for Google's file picker); never stored */
+  driveToken: () => string | null
+  /** counts as use of the app (the idle lock starts counting again) */
+  keepOpen: () => void
 }
 
 const Ctx = createContext<VaultValue | null>(null)
@@ -52,6 +56,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const { session, profile, refreshProfile, signOut } = useAuth()
   const access = useRef<DriveAccess | null>(null)
   const pending = useRef<DriveAccess | null>(null)
+  /** last time the person used the app (the idle lock counts from here) */
+  const lastUse = useRef(Date.now())
   const store = useMemo(() => new VaultStore(new Drive(GOOGLE_API, () => (access.current && access.current.expiresAt > Date.now() ? access.current.token : null))), [])
   const data = useSyncExternalStore(
     (fn) => store.subscribe(fn),
@@ -101,14 +107,14 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   // lock after a few minutes without use, and when Google's key runs out
   useEffect(() => {
     if (status !== 'open') return
-    let last = Date.now()
+    lastUse.current = Date.now()
     const seen = () => {
-      last = Date.now()
+      lastUse.current = Date.now()
     }
     const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const
     for (const e of events) window.addEventListener(e, seen, { passive: true })
     const timer = window.setInterval(() => {
-      if (Date.now() - last > lockMs()) lock('idle')
+      if (Date.now() - lastUse.current > lockMs()) lock('idle')
       else if (access.current && access.current.expiresAt - Date.now() < 30_000) lock('google')
     }, 1000)
     return () => {
@@ -180,9 +186,12 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     [store, lock, signOut],
   )
 
+  // long work the person started (Import reading 50 files) counts as use, so the app does not lock in the middle
+  const keepOpen = useCallback(() => void (lastUse.current = Date.now()), [])
+  const driveToken = useCallback(() => (access.current && access.current.expiresAt > Date.now() ? access.current.token : null), [])
   const value = useMemo<VaultValue>(
-    () => ({ status, reason, data, driveEmail, otherAccount, unlock, lock, disconnect, deleteAccount, justCreated }),
-    [status, reason, data, driveEmail, otherAccount, unlock, lock, disconnect, deleteAccount, justCreated],
+    () => ({ status, reason, data, driveEmail, otherAccount, unlock, lock, disconnect, deleteAccount, justCreated, driveToken, keepOpen }),
+    [status, reason, data, driveEmail, otherAccount, unlock, lock, disconnect, deleteAccount, justCreated, driveToken, keepOpen],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

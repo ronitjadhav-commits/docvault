@@ -8,3 +8,5 @@ supabase/.temp
 supabase/.branches
 .wrangler
 *.tsbuildinfo
+# Import reader files, copied from node_modules by vite.config.ts
+public/ocr

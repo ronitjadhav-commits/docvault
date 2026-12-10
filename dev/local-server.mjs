@@ -327,11 +327,13 @@ export async function startLocal({ port = 54420, sample = false, quiet = false }
   // ---- pretend Google Drive: one store per Google account; a key opens only its own account's files
   const g = { files: new Map(), tokens: new Map(), next: 1 }
   const gfile = (account, f) => {
-    const row = { id: `g${g.next++}`, account, name: f.name, mimeType: f.mimeType ?? 'application/octet-stream', parents: f.parents ?? [], trashed: false, appProperties: f.appProperties ?? {}, data: f.data ?? null, version: 1 }
+    // byApp: made by DocVault (drive.file sees it); other files only after the user picked them (granted)
+    const row = { id: `g${g.next++}`, account, name: f.name, mimeType: f.mimeType ?? 'application/octet-stream', parents: f.parents ?? [], trashed: false, appProperties: f.appProperties ?? {}, data: f.data ?? null, version: 1, byApp: f.byApp ?? true, granted: false, owner: f.owner ?? account }
     g.files.set(row.id, row)
     return row
   }
-  const metaOf = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, parents: f.parents, trashed: f.trashed, version: String(f.version), size: String(f.data?.length ?? 0) })
+  const metaOf = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, parents: f.parents, trashed: f.trashed, version: String(f.version), size: String(f.data?.length ?? 0), ownedByMe: f.owner === f.account, capabilities: { canEdit: f.owner === f.account, canRename: f.owner === f.account } })
+  const visible = (f, account) => f.account === account && (f.byApp || f.granted)
   function matches(f, q) {
     const prop = /appProperties has \{ key='([^']+)' and value='([^']+)' \}/.exec(q)
     if (prop && f.appProperties[prop[1]] !== prop[2]) return false
@@ -347,6 +349,15 @@ export async function startLocal({ port = 54420, sample = false, quiet = false }
       g.tokens.set(t, String(hint || 'someone@example.com').toLowerCase())
       return send(res, 200, { access_token: t, expires_in: 3600, scope: 'https://www.googleapis.com/auth/drive.file' })
     }
+    // tests: a file the user already has in their Drive (not made by DocVault); sharedBy: someone else owns it
+    if (p === '/user-file' && req.method === 'POST') {
+      const b = JSON.parse(raw.toString())
+      const acc = String(b.account).toLowerCase()
+      let home = [...g.files.values()].find((f) => f.account === acc && f.name === 'My Drive' && !f.byApp)
+      home ??= gfile(acc, { name: 'My Drive', mimeType: 'application/vnd.google-apps.folder', byApp: false })
+      const f = gfile(acc, { name: b.name, mimeType: b.mimeType, parents: [home.id], data: Buffer.from(b.data ?? '', 'base64'), byApp: false, owner: b.sharedBy ?? acc })
+      return send(res, 200, { id: f.id })
+    }
     if (p === '/tree') return send(res, 200, [...g.files.values()].map(({ data, ...f }) => ({ ...f, size: data?.length ?? 0 })))
     if (p === '/expire-keys') {
       g.tokens.clear()
@@ -357,12 +368,28 @@ export async function startLocal({ port = 54420, sample = false, quiet = false }
     // drive.file and one account: for this key, nothing else exists
     const own = (id) => {
       const f = g.files.get(id)
-      return f && f.account === account ? f : null
+      return f && visible(f, account) ? f : null
+    }
+    // the pretend file picker (Google's real picker shows the whole Drive; picking grants DocVault those files)
+    if (p === '/picker-list') return send(res, 200, [...g.files.values()].filter((f) => f.account === account && !f.byApp && !f.trashed && f.mimeType !== 'application/vnd.google-apps.folder').map(metaOf))
+    if (p === '/picker-grant' && req.method === 'POST') {
+      for (const id of JSON.parse(raw.toString()).ids ?? []) {
+        const f = g.files.get(id)
+        if (f && f.account === account) f.granted = true
+      }
+      return send(res, 200, {})
+    }
+    if ((m = /^\/drive\/v3\/files\/([^/]+)\/copy$/.exec(p)) && req.method === 'POST') {
+      const f = own(decodeURIComponent(m[1]))
+      if (!f) return send(res, 404, { error: { message: 'File not found' } })
+      const meta = JSON.parse(raw.toString() || '{}')
+      if (meta.parents?.some((x) => !own(x))) return send(res, 404, { error: { message: 'File not found' } })
+      return send(res, 200, metaOf(gfile(account, { name: meta.name ?? f.name, mimeType: f.mimeType, parents: meta.parents ?? [], data: f.data })))
     }
     if (p === '/drive/v3/about') return send(res, 200, { user: { emailAddress: account, displayName: account.split('@')[0] } })
     if (p === '/drive/v3/files' && req.method === 'GET') {
       const q = url.searchParams.get('q') ?? ''
-      return send(res, 200, { files: [...g.files.values()].filter((f) => f.account === account && matches(f, q)).map(metaOf) })
+      return send(res, 200, { files: [...g.files.values()].filter((f) => visible(f, account) && matches(f, q)).map(metaOf) })
     }
     if (p === '/drive/v3/files' && req.method === 'POST') {
       const meta = JSON.parse(raw.toString() || '{}')
@@ -398,6 +425,7 @@ export async function startLocal({ port = 54420, sample = false, quiet = false }
         const add = url.searchParams.get('addParents')
         const remove = url.searchParams.get('removeParents')
         if (add && !own(add)) return send(res, 404, { error: { message: 'File not found' } })
+        if ((add || remove || patch.name) && f.owner !== f.account) return send(res, 403, { error: { code: 403, message: 'The user does not have sufficient permissions for this file.', errors: [{ reason: 'insufficientFilePermissions' }] } })
         if (patch.trashed !== undefined) f.trashed = patch.trashed
         if (patch.name) f.name = patch.name
         if (remove) f.parents = f.parents.filter((x) => !remove.split(',').includes(x))

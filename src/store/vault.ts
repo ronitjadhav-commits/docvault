@@ -8,7 +8,22 @@
 import { DATA_NAME, Drive, ROOT_NAME } from './drive.ts'
 import * as R from './rules.ts'
 import type { VaultData } from './rules.ts'
-import type { FileRow } from '@/types'
+import type { DocInput, FileRow } from '@/types'
+
+/** one document of an Import: its details and the Drive files the user picked for it */
+export interface ImportPlan {
+  doc: DocInput
+  files: { driveId: string; name: string; label: string | null }[]
+}
+export interface ImportResult {
+  documentId: string | null
+  moved: number
+  copied: number
+  /** files that were gone from Drive (or no longer allowed) when importing */
+  missing: string[]
+  /** files that were already in DocVault (imported before) */
+  already: string[]
+}
 
 export class VaultStore {
   data: VaultData | null = null
@@ -190,6 +205,55 @@ export class VaultStore {
       result.moved++
     }
     if (JSON.stringify(folders) !== JSON.stringify(this.data.folders)) await this.apply((d) => void (d.folders = { ...d.folders, ...folders }))
+    return result
+  }
+
+  /** a picked file's bytes, read on this device to fill in the check list (Import) */
+  readPicked(driveId: string): Promise<Blob> {
+    return this.drive.download(driveId)
+  }
+
+  /** the Drive files DocVault already keeps (Import leaves these out) */
+  knownDriveIds(): Set<string> {
+    return new Set((this.data?.files ?? []).map((f) => f.drive_file_id).filter((x): x is string => !!x))
+  }
+
+  /**
+   * Import: the picked files are renamed and moved into the document's folder (copied instead when DocVault may not
+   * move them, e.g. a file someone shared), then the document and its files are saved in one change.
+   */
+  async importDocument(plan: ImportPlan): Promise<ImportResult> {
+    if (!this.data) throw new Error('Your DocVault is locked. Open it again.')
+    R.validateDocument(this.data, plan.doc)
+    const result: ImportResult = { documentId: null, moved: 0, copied: 0, missing: [], already: [] }
+    const known = this.knownDriveIds()
+    const todo = plan.files.filter((f) => (known.has(f.driveId) ? (result.already.push(f.name), false) : true))
+    if (!todo.length) return result
+    const folders = { ...this.data.folders }
+    const done: { driveId: string; name: string; label: string | null; mime: string; size: number | null }[] = []
+    for (const f of todo) {
+      const place = R.placeOf(this.data, plan.doc, f.label, f.name)
+      const folder = await this.folder(place.path, folders)
+      const meta = await this.drive.picked(f.driveId)
+      if (!meta || meta.trashed) {
+        result.missing.push(f.name)
+        continue
+      }
+      let id = meta.id
+      if (meta.movable && (await this.drive.tryMove(meta.id, place.name, folder, meta.parents))) result.moved++
+      else {
+        id = await this.drive.copy(meta.id, place.name, folder)
+        result.copied++
+      }
+      done.push({ driveId: id, name: f.name, label: f.label, mime: meta.mimeType, size: meta.size })
+    }
+    if (!done.length) return result
+    result.documentId = await this.apply((d) => {
+      d.folders = { ...d.folders, ...folders }
+      const id = R.createDocument(d, plan.doc)
+      for (const f of done) R.addFile(d, { document_id: id, label: f.label, file_name: f.name, drive_file_id: f.driveId, url: null, mime_type: f.mime || null, size_bytes: f.size })
+      return id
+    })
     return result
   }
 

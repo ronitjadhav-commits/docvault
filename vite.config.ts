@@ -1,3 +1,4 @@
+import { copyFileSync, mkdirSync, readdirSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -33,8 +34,30 @@ function supabaseKeyGuard(mode: string): Plugin {
   }
 }
 
+/**
+ * Import from Drive reads files on the user's own device. The reading software (Tesseract: worker, engine, English
+ * data; PDF.js image decoders) is served from DocVault's own website, never from an outside address: copied from
+ * node_modules into public/ocr (not kept in git) for both the dev server and the build.
+ */
+function ocrFiles(): Plugin {
+  const from = (p: string) => fileURLToPath(new URL(`./node_modules/${p}`, import.meta.url))
+  const to = fileURLToPath(new URL('./public/ocr/', import.meta.url))
+  return {
+    name: 'docvault-ocr-files',
+    config() {
+      mkdirSync(`${to}pdfjs-wasm`, { recursive: true })
+      copyFileSync(from('tesseract.js/dist/worker.min.js'), `${to}worker.min.js`)
+      for (const v of ['lstm', 'simd-lstm', 'relaxedsimd-lstm']) copyFileSync(from(`tesseract.js-core/tesseract-core-${v}.wasm.js`), `${to}tesseract-core-${v}.wasm.js`)
+      copyFileSync(from('@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'), `${to}eng.traineddata.gz`)
+      for (const f of readdirSync(from('pdfjs-dist/wasm')).filter((n) => (/\.(wasm|js)$/.test(n) || n.startsWith('LICENSE')) && !/quickjs/i.test(n))) copyFileSync(from(`pdfjs-dist/wasm/${f}`), `${to}pdfjs-wasm/${f}`)
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [supabaseKeyGuard(mode), react(), tailwindcss()],
+  plugins: [supabaseKeyGuard(mode), ocrFiles(), react(), tailwindcss()],
+  // never pack files into the page as data: addresses (the strict browser rules allow fonts only from DocVault itself)
+  build: { assetsInlineLimit: 0 },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

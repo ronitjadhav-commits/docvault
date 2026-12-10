@@ -39,7 +39,11 @@ Turn on 2-step verification on every account below first: they are the keys to t
      - Authorised redirect URIs: `https://<ref>.supabase.co/auth/v1/callback` (for Google sign-in through Supabase)
    - The client ID goes into the app (`VITE_GOOGLE_CLIENT_ID`) and into Supabase's Google provider; the client secret
      only into Supabase.
-3. **Cloudflare Pages**: build with `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (publishable key, **never**
+   - **Import from Drive** (optional): APIs & Services → Library → **Google Picker API** → Enable. Credentials →
+     Create credentials → **API key** → Edit: Application restrictions **Websites** = `https://<name>.pages.dev/*`
+     (and `http://localhost:5210/*`), API restrictions **Restrict key** = Google Picker API only. The key is public by
+     design; it goes into `.env.production` as `VITE_GOOGLE_PICKER_KEY`. Without it, Import stays hidden.
+3. **Cloudflare Pages** (automatic: every push to `main` is tested and deployed by `.github/workflows/deploy.yml`): build with `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (publishable key, **never**
    the secret key) and `VITE_GOOGLE_CLIENT_ID`; then
    `npx wrangler pages deploy dist --project-name <name> --branch main`.
    `public/_headers` sets the strict browser rules (only DocVault's server and Google are allowed). Its `connect-src` names the Supabase project (`angyzsbzsegtloxbgzax.supabase.co`): a copy on another project must change it there.

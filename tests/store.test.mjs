@@ -119,6 +119,46 @@ await fetch(`${G}/tree`)
 const dataRow = (await tree()).find((f) => f.id === data.id)
 check('…the file is untouched in the bin', dataRow.trashed === true)
 
+console.log('\nImport from Drive: the user’s own files, picked by the user')
+const userFile = async (account, name, sharedBy) =>
+  (await (await fetch(`${G}/user-file`, { method: 'POST', body: JSON.stringify({ account, name, mimeType: 'image/jpeg', data: Buffer.from(`jpeg ${name}`).toString('base64'), sharedBy }) })).json()).id
+let keyC = await keyFor('chitra@example.com')
+const C = storeFor(() => keyC)
+await C.open()
+const chitra = await C.apply((d) => R.saveMember(d, null, { name: 'Chitra', relation: 'self' }))
+const front = await userFile('chitra@example.com', 'IMG_0001.jpg')
+const backId = await userFile('chitra@example.com', 'IMG_0002.jpg')
+const shared = await userFile('chitra@example.com', 'rc-from-dad.jpg', 'dad@example.com')
+const ident = C.data.categories.find((c) => c.name === 'Identity').id
+const aadhaarType = C.data.types.find((t) => t.name === 'Aadhaar').id
+const plan = (files, extra = {}) => ({ doc: { ...base, member_id: chitra, category_id: ident, type_id: aadhaarType, title: 'Aadhaar', doc_number: 'XXXX XXXX 9012', ...extra }, files })
+const notPicked = await C.importDocument(plan([{ driveId: front, name: 'IMG_0001.jpg', label: 'Front' }]))
+check('a file the user did not pick cannot be reached (drive.file)', notPicked.missing.length === 1 && notPicked.documentId === null)
+const grant = (key, ids) => fetch(`${G}/picker-grant`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify({ ids }) })
+await grant(keyC, [front, backId, shared])
+await rejects('details checked before any file moves (no name)', C.importDocument(plan([{ driveId: front, name: 'IMG_0001.jpg', label: 'Front' }], { title: ' ' })), /Give the document a name/)
+check('…and the file did not move', pathOf(await tree(), front) === 'My Drive/IMG_0001.jpg')
+const done = await C.importDocument(plan([
+  { driveId: front, name: 'IMG_0001.jpg', label: 'Front' },
+  { driveId: backId, name: 'IMG_0002.jpg', label: 'Back' },
+]))
+files = await tree()
+check('picked files are moved (not copied)', done.moved === 2 && done.copied === 0 && files.filter((f) => f.account === 'chitra@example.com' && f.name.includes('IMG_0001')).length === 1)
+check('…and renamed into DocVault/Chitra/Identity', pathOf(files, front) === 'DocVault/Chitra/Identity/Aadhaar (Front) - IMG_0001.jpg' && pathOf(files, backId) === 'DocVault/Chitra/Identity/Aadhaar (Back) - IMG_0002.jpg', `${pathOf(files, front)} | ${pathOf(files, backId)}`)
+const imported = C.data.documents.find((d) => d.id === done.documentId)
+check('one document with both files, labelled Front and Back', imported?.title === 'Aadhaar' && C.data.files.filter((f) => f.document_id === done.documentId).map((f) => f.label).sort().join() === 'Back,Front')
+check('only the last 4 Aadhaar digits are saved', imported?.doc_number === 'XXXX XXXX 9012')
+const again = await C.importDocument(plan([{ driveId: front, name: 'IMG_0001.jpg', label: 'Front' }]))
+check('importing the same file again is skipped ("already in DocVault")', again.already.length === 1 && again.documentId === null && C.data.documents.filter((d) => d.title === 'Aadhaar').length === 1)
+const vehicle = C.data.categories.find((c) => c.name === 'Vehicle').id
+const rcDone = await C.importDocument({ doc: { ...base, member_id: null, category_id: vehicle, type_id: null, title: 'RC MH20AB1234' }, files: [{ driveId: shared, name: 'rc-from-dad.jpg', label: null }] })
+files = await tree()
+const copy = C.data.files.find((f) => f.document_id === rcDone.documentId)
+check('a file someone else owns is copied, not moved', rcDone.copied === 1 && rcDone.moved === 0 && copy.drive_file_id !== shared)
+check('…the copy is in DocVault/Family/Vehicle, the original stays where it was', pathOf(files, copy.drive_file_id) === 'DocVault/Family/Vehicle/RC MH20AB1234 - rc-from-dad.jpg' && pathOf(files, shared) === 'My Drive/rc-from-dad.jpg')
+keyB = await keyFor('bhavesh@example.com')
+check('another account’s key cannot reach the picked files', (await new Drive(G, () => keyB).picked(front)) === null)
+
 console.log('\nDelete everything (Delete my account)')
 keyB = await keyFor('bhavesh@example.com')
 const B2 = storeFor(() => keyB)
