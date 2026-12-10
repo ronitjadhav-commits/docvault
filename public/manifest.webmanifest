@@ -1,0 +1,14 @@
+{
+  "name": "DocVault",
+  "short_name": "DocVault",
+  "description": "The family's important documents in one place.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf6f5",
+  "theme_color": "#9f1239",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

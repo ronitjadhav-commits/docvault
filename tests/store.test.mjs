@@ -1,0 +1,135 @@
+// Tests the DocVault store (src/store/vault.ts + drive.ts) end to end against a pretend Google Drive with separate
+// accounts (dev/local-server.mjs): each user's DocVault lives only in their own Drive, one account's key can never
+// reach another's files, saves from two devices do not overwrite each other, and nothing goes to DocVault's server.
+// Run with:  npm run test:store
+import { startLocal } from '../dev/local-server.mjs'
+import { Drive, NeedGoogle } from '../src/store/drive.ts'
+import { VaultStore } from '../src/store/vault.ts'
+import * as R from '../src/store/rules.ts'
+
+let passed = 0
+let failed = 0
+function check(name, ok, detail = '') {
+  if (ok) {
+    passed++
+    console.log(`  ✓ ${name}`)
+  } else {
+    failed++
+    console.log(`  ✗ ${name}${detail ? `\n      ${detail}` : ''}`)
+  }
+}
+async function rejects(name, p, pattern) {
+  try {
+    await p
+    check(name, false, 'expected an error')
+  } catch (e) {
+    check(name, pattern.test(e.message) || pattern.test(e.constructor?.name ?? ''), e.message)
+  }
+}
+
+const local = await startLocal({ port: 54441, quiet: true })
+const G = `${local.url}/__google`
+const keyFor = async (account) => (await (await fetch(`${G}/gis-token`, { method: 'POST', body: JSON.stringify({ hint: account }) })).json()).access_token
+const tree = async () => (await fetch(`${G}/tree`)).json()
+const pathOf = (files, id) => {
+  const f = files.find((x) => x.id === id)
+  if (!f) return null
+  const parent = f.parents[0] ? pathOf(files, f.parents[0]) : null
+  return parent ? `${parent}/${f.name}` : f.name
+}
+let keyA = await keyFor('asha@example.com')
+let keyB = await keyFor('bhavesh@example.com')
+const storeFor = (key) => new VaultStore(new Drive(G, () => key()))
+const base = { type_id: null, doc_number: null, issue_date: null, expiry_date: null, issued_by: null, amount: null, notes: null }
+
+// ---------------------------------------------------------------------------
+console.log('\nA new DocVault in the user’s own Drive')
+const A = storeFor(() => keyA)
+check('first time: a new DocVault is made', (await A.open()) === true)
+let files = await tree()
+const data = files.find((f) => f.name === 'DocVault data (do not edit).json')
+check('DocVault / "DocVault data (do not edit).json" in Asha’s Drive', pathOf(files, data.id) === 'DocVault/DocVault data (do not edit).json' && data.account === 'asha@example.com')
+check('it starts with the standard lists', A.data.categories.length === 9 && A.data.types.length === 41)
+const A2 = storeFor(() => keyA)
+check('next time (another device): the same DocVault is found, not a new one', (await A2.open()) === false && A2.data.created_at === A.data.created_at)
+
+console.log('\nAdding people, documents and files')
+const asha = await A.apply((d) => R.saveMember(d, null, { name: 'Asha', relation: 'self' }))
+const idCat = A.data.categories.find((c) => c.name === 'Identity').id
+const pass = await A.apply((d) => R.createDocument(d, { ...base, member_id: asha, category_id: idCat, title: 'Passport', doc_number: 'K7654321' }))
+await A.uploadFile(pass, new File(['%PDF passport'], 'scan.pdf', { type: 'application/pdf' }), 'Front')
+files = await tree()
+const scanRow = A.data.files[0]
+check('file kept at DocVault/Asha/Identity/"Passport (Front) - scan.pdf"', pathOf(files, scanRow.drive_file_id) === 'DocVault/Asha/Identity/Passport (Front) - scan.pdf', pathOf(files, scanRow.drive_file_id))
+check('the file opens (straight from Drive)', (await (await A.openFile(scanRow)).text()) === '%PDF passport')
+check('saved in the data file in Drive', (await A2.apply(() => A2.data.documents.length)) === 1 && A2.data.files.length === 1)
+
+console.log('\nTwo users never see each other')
+const B = storeFor(() => keyB)
+check('Bhavesh gets his own, empty DocVault', (await B.open()) === true && B.data.documents.length === 0 && B.data.members.length === 0)
+const bDrive = new Drive(G, () => keyB)
+await rejects('Bhavesh’s key cannot open Asha’s file', bDrive.download(scanRow.drive_file_id), /no longer in your Google Drive/)
+check('…cannot see Asha’s file at all', (await bDrive.meta(scanRow.drive_file_id)) === null)
+await rejects('…cannot delete it', bDrive.trash(scanRow.drive_file_id).then(async () => {
+  if ((await tree()).find((f) => f.id === scanRow.drive_file_id).trashed) throw new Error('trashed!')
+  throw new Error('kept')
+}), /kept/)
+check('…cannot find Asha’s data file', (await bDrive.findMarked('data')).id !== data.id)
+files = await tree()
+check('each account has exactly one DocVault folder', files.filter((f) => f.name === 'DocVault' && f.account === 'asha@example.com').length === 1 && files.filter((f) => f.name === 'DocVault' && f.account === 'bhavesh@example.com').length === 1)
+
+console.log('\nTwo devices of the same user')
+await A.apply((d) => R.saveMember(d, null, { name: 'Mom', relation: 'mother' }))
+await A2.apply((d) => R.saveMember(d, null, { name: 'Dad', relation: 'father' }))
+const fresh = storeFor(() => keyA)
+await fresh.open()
+check('a change from each device: both kept (nothing overwritten)', ['Asha', 'Mom', 'Dad'].every((n) => fresh.data.members.some((m) => m.name === n)), fresh.data.members.map((m) => m.name).join(','))
+await A.apply((d) => R.saveMember(d, null, { name: 'Dada', relation: 'grandfather' }))
+await A2.apply(() => null)
+check('the other device picks up the newest data on its next save', A2.data.members.some((m) => m.name === 'Dada'))
+
+console.log('\nMoving, removing, deleting')
+const mom = A.data.members.find((m) => m.name === 'Mom').id
+await A.apply((d) => R.updateDocument(d, pass, { ...base, member_id: mom, category_id: idCat, title: 'Old passport', doc_number: 'K7654321' }))
+const t = await A.tidy(pass)
+files = await tree()
+check('after moving the document to Mom, its file follows in Drive', t.moved === 1 && pathOf(files, scanRow.drive_file_id) === 'DocVault/Mom/Identity/Old passport (Front) - scan.pdf', pathOf(files, scanRow.drive_file_id))
+await A.uploadFile(pass, new File(['back'], 'back.jpg', { type: 'image/jpeg' }), 'Back')
+const back = A.data.files.find((f) => f.file_name === 'back.jpg')
+check('removing a file', (await A.removeFile(back.id)) === null && !A.data.files.some((f) => f.id === back.id))
+check('…puts it in the Drive bin', (await tree()).find((f) => f.id === back.drive_file_id).trashed === true)
+const keepDoc = await A.apply((d) => R.createDocument(d, { ...base, member_id: asha, category_id: idCat, title: 'PAN' }))
+await A.uploadFile(keepDoc, new File(['pan'], 'pan.pdf', { type: 'application/pdf' }), null)
+const panFile = A.data.files.find((f) => f.file_name === 'pan.pdf')
+await A.deleteDocument(keepDoc, false)
+check('deleting a document can keep its files in Drive', (await tree()).find((f) => f.id === panFile.drive_file_id).trashed === false)
+await A.deleteDocument(pass, true)
+check('…or move them to the bin', (await tree()).find((f) => f.id === scanRow.drive_file_id).trashed === true && !A.data.documents.some((d) => d.id === pass))
+
+console.log('\nGoogle’s key and a removed data file')
+await fetch(`${G}/expire-keys`)
+await rejects('an expired Google key asks to continue with Google', A.apply((d) => R.saveMember(d, null, { name: 'X' })), /Google needs you to confirm again/)
+check('…as its own kind of error', await A.apply(() => null).then(() => false, (e) => e instanceof NeedGoogle))
+keyA = await keyFor('asha@example.com')
+check('with a new key it works again', (await A.apply((d) => d.members.length)) >= 4)
+const adrive = new Drive(G, () => keyA)
+await adrive.trash(data.id)
+await rejects('data file deleted in Drive: clear message, nothing overwritten', A.apply((d) => R.saveMember(d, null, { name: 'Y' })), /restore it from the Drive bin/)
+await fetch(`${G}/tree`)
+const dataRow = (await tree()).find((f) => f.id === data.id)
+check('…the file is untouched in the bin', dataRow.trashed === true)
+
+console.log('\nDelete everything (Delete my account)')
+keyB = await keyFor('bhavesh@example.com')
+const B2 = storeFor(() => keyB)
+await B2.open()
+await B2.trashEverything()
+check('Bhavesh’s DocVault folder goes to his Drive bin', (await tree()).find((f) => f.name === 'DocVault' && f.account === 'bhavesh@example.com').trashed === true && B2.data === null)
+check('Asha’s DocVault is untouched', (await tree()).find((f) => f.name === 'DocVault' && f.account === 'asha@example.com').trashed === false)
+
+console.log('\nNothing reaches DocVault’s server')
+check('no request from the store went to the server', local.seen.length === 0, JSON.stringify(local.seen).slice(0, 200))
+
+await local.close()
+console.log(`\n${passed} passed, ${failed} failed`)
+process.exit(failed ? 1 : 0)

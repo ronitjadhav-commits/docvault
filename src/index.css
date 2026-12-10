@@ -1,0 +1,99 @@
+@import 'tailwindcss';
+
+@theme {
+  /* Fonts are bundled with the app (no internet needed): Inter for text, Plus Jakarta Sans for headings and numbers */
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Plus Jakarta Sans Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+
+  /* Brand: Maroon (chosen 10-12-2026) */
+  --color-brand-50: #fff1f2;
+  --color-brand-100: #ffe4e6;
+  --color-brand-200: #fecdd3;
+  --color-brand-300: #fda4af;
+  --color-brand-400: #fb7185;
+  --color-brand-500: #e11d48;
+  --color-brand-600: #be123c;
+  --color-brand-700: #9f1239;
+  --color-brand-800: #881337;
+  --color-brand-900: #4c0519;
+
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.06);
+  --shadow-lift: 0 6px 16px -4px rgb(15 23 42 / 0.1), 0 2px 4px -2px rgb(15 23 42 / 0.06);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  html {
+    -webkit-tap-highlight-color: transparent;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-(--app-bg) font-sans text-slate-800 antialiased;
+    font-feature-settings: 'cv11';
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-display tracking-tight;
+  }
+}
+
+/* Shared form controls and buttons. Inputs are 16px on phones so iPhones do not zoom in while typing. */
+@layer components {
+  .field-label {
+    @apply block text-sm font-medium text-slate-700;
+  }
+  .field-input {
+    @apply mt-1.5 block h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base text-slate-800 shadow-[0_1px_2px_rgb(15_23_42/0.04)] transition-colors placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15 disabled:bg-slate-50 disabled:text-slate-500 sm:h-10 sm:text-sm;
+  }
+  .field-textarea {
+    @apply mt-1.5 block min-h-20 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-base text-slate-800 shadow-[0_1px_2px_rgb(15_23_42/0.04)] focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15 sm:text-sm;
+  }
+  .btn-primary {
+    @apply inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white shadow-[0_1px_2px_rgb(var(--brand-rgb)/0.3),inset_0_1px_0_rgb(255_255_255/0.15)] transition-colors hover:bg-brand-700 active:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-secondary {
+    @apply inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-[0_1px_2px_rgb(15_23_42/0.04)] transition-colors hover:bg-slate-50 active:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-danger {
+    @apply inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .icon-btn {
+    @apply inline-flex size-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent;
+  }
+  /* Rounded white panel for lists and tables */
+  .panel {
+    @apply rounded-2xl border border-slate-200/80 bg-white shadow-card;
+  }
+  .table-head {
+    @apply border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500;
+  }
+  /* Chip row: scrolls sideways on phones, wraps on larger screens */
+  .chip-row {
+    @apply -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0;
+  }
+  .chip {
+    @apply inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-[13px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50;
+  }
+  .chip-active {
+    @apply inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-brand-600 bg-brand-600 px-3.5 text-[13px] font-semibold text-white shadow-[0_1px_2px_rgb(var(--brand-rgb)/0.3)];
+  }
+}
+
+/* Room for the iPhone home bar under the bottom navigation */
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+
+:root {
+  --brand-rgb: 190 18 60;
+  --app-bg: #faf6f5;
+}
