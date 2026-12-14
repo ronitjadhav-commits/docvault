@@ -118,6 +118,8 @@ export async function openDriveFile(file: FileRow): Promise<void> {
 // import from Drive ------------------------------------------------------------------------------------------------
 /** the bytes of a file the user picked in Google's picker (read on this device, never sent to DocVault's server) */
 export const readPickedFile = (driveId: string) => run(() => vault().readPicked(driveId))
+/** the photos and PDFs inside a folder the user picked (empty when Google does not let DocVault see inside) */
+export const filesInPickedFolder = (folderId: string) => run(() => vault().filesInFolder(folderId))
 /** Drive files that DocVault already keeps */
 export const knownDriveIds = () => vault().knownDriveIds()
 /** one checked row of the Import list: the document is made, its files renamed and moved (or copied) into place */

@@ -333,11 +333,15 @@ export async function startLocal({ port = 54420, sample = false, quiet = false }
     return row
   }
   const metaOf = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, parents: f.parents, trashed: f.trashed, version: String(f.version), size: String(f.data?.length ?? 0), ownedByMe: f.owner === f.account, capabilities: { canEdit: f.owner === f.account, canRename: f.owner === f.account } })
-  const visible = (f, account) => f.account === account && (f.byApp || f.granted)
+  // a picked folder: assumed here to open what is inside it too (the real Google may not; the app then says so)
+  const grantedVia = (f, n = 0) => f.granted || (n < 20 && f.parents.some((pid) => { const pf = g.files.get(pid); return pf && grantedVia(pf, n + 1) }))
+  const visible = (f, account) => f.account === account && (f.byApp || grantedVia(f))
   function matches(f, q) {
     const prop = /appProperties has \{ key='([^']+)' and value='([^']+)' \}/.exec(q)
     if (prop && f.appProperties[prop[1]] !== prop[2]) return false
     if (/trashed=false/.test(q) && f.trashed) return false
+    const parent = /'([^']+)' in parents/.exec(q)
+    if (parent && !f.parents.includes(parent[1])) return false
     return true
   }
   async function google(req, res, url, raw) {
@@ -355,6 +359,11 @@ export async function startLocal({ port = 54420, sample = false, quiet = false }
       const acc = String(b.account).toLowerCase()
       let home = [...g.files.values()].find((f) => f.account === acc && f.name === 'My Drive' && !f.byApp)
       home ??= gfile(acc, { name: 'My Drive', mimeType: 'application/vnd.google-apps.folder', byApp: false })
+      if (b.folder) {
+        const folder = [...g.files.values()].find((f) => f.account === acc && f.name === b.folder && !f.byApp && f.parents.includes(home.id))
+        home = folder ?? gfile(acc, { name: b.folder, mimeType: 'application/vnd.google-apps.folder', parents: [home.id], byApp: false })
+      }
+      if (b.mimeType === 'application/vnd.google-apps.folder') return send(res, 200, { id: home.id })
       const f = gfile(acc, { name: b.name, mimeType: b.mimeType, parents: [home.id], data: Buffer.from(b.data ?? '', 'base64'), byApp: false, owner: b.sharedBy ?? acc })
       return send(res, 200, { id: f.id })
     }
@@ -371,7 +380,7 @@ export async function startLocal({ port = 54420, sample = false, quiet = false }
       return f && visible(f, account) ? f : null
     }
     // the pretend file picker (Google's real picker shows the whole Drive; picking grants DocVault those files)
-    if (p === '/picker-list') return send(res, 200, [...g.files.values()].filter((f) => f.account === account && !f.byApp && !f.trashed && f.mimeType !== 'application/vnd.google-apps.folder').map(metaOf))
+    if (p === '/picker-list') return send(res, 200, [...g.files.values()].filter((f) => f.account === account && !f.byApp && !f.trashed && f.name !== 'My Drive').map(metaOf))
     if (p === '/picker-grant' && req.method === 'POST') {
       for (const id of JSON.parse(raw.toString()).ids ?? []) {
         const f = g.files.get(id)

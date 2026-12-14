@@ -135,6 +135,24 @@ export class Drive {
     if (!r.ok) throw new Error(`Google Drive did not move “${name}”. Please try again.`)
   }
 
+  /** what is inside a folder the user picked (Import); empty when Google does not let DocVault see inside */
+  async children(folderId: string): Promise<{ id: string; name: string; mimeType: string; size: number | null }[]> {
+    if (!/^[\w-]+$/.test(folderId)) return []
+    const out: { id: string; name: string; mimeType: string; size: number | null }[] = []
+    let page: string | undefined
+    do {
+      const q = new URLSearchParams({ q: `'${folderId}' in parents and trashed=false`, fields: 'nextPageToken,files(id,name,mimeType,size)', pageSize: '200', spaces: 'drive' })
+      if (page) q.set('pageToken', page)
+      const r = await this.call(`/drive/v3/files?${q}`)
+      if (r.status === 403 || r.status === 404) return out
+      if (!r.ok) throw new Error(`Google Drive did not answer as expected (${r.status}). Please try again.`)
+      const b = (await r.json()) as { nextPageToken?: string; files?: { id: string; name: string; mimeType: string; size?: string }[] }
+      for (const f of b.files ?? []) out.push({ id: f.id, name: f.name, mimeType: f.mimeType, size: f.size ? Number(f.size) : null })
+      page = b.nextPageToken
+    } while (page && out.length < 1000)
+    return out
+  }
+
   /** a file the user picked (Import): whether DocVault may move it, or only copy it (someone else's file) */
   async picked(id: string): Promise<{ id: string; name: string; mimeType: string; parents: string[]; size: number | null; movable: boolean; trashed: boolean } | null> {
     const r = await this.call(`/drive/v3/files/${encodeURIComponent(id)}?fields=${encodeURIComponent('id,name,mimeType,parents,size,trashed,ownedByMe,capabilities(canEdit,canRename)')}`)

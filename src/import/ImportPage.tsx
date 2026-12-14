@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { CheckCircle2, Eye, EyeOff, FileText, FolderInput, LoaderCircle, ShieldCheck, Split, Undo2, UserPlus, XCircle } from 'lucide-react'
+import { CheckCircle2, Eye, EyeOff, FileText, FolderInput, LoaderCircle, ShieldCheck, Smartphone, Split, Undo2, UserPlus, XCircle } from 'lucide-react'
 import DateInput from '@/components/ui/DateInput'
 import PageHeader from '@/components/ui/PageHeader'
 import { Alert, Field, Panel } from '@/components/ui/bits'
-import { fetchMembers, importDocument, knownDriveIds, readPickedFile, saveMember } from '@/data/api'
+import { fetchMembers, filesInPickedFolder, importDocument, knownDriveIds, readPickedFile, saveMember } from '@/data/api'
 import { useReference } from '@/data/ReferenceProvider'
 import { cn } from '@/lib/cn'
 import { FAMILY } from '@/lib/docs'
@@ -15,7 +15,7 @@ import { GOOGLE_API, isLocalGoogle } from '@/store/google'
 import { useVault } from '@/store/VaultProvider'
 import type { ImportResult } from '@/store/vault'
 import { buildRows, splitRow, type ImportRow, type PickedFile, type ReadFile } from './guess'
-import { MAX_PICK, PICK_TYPES, pickFromDrive, pickerReady, preloadPicker } from './picker'
+import { FOLDER_TYPE, MAX_PICK, PICK_TYPES, pickFromDrive, pickerReady, preloadPicker } from './picker'
 import { readFile, stopReader } from './reader'
 
 type Phase = 'start' | 'reading' | 'review' | 'importing' | 'done'
@@ -70,12 +70,44 @@ export default function ImportPage() {
     }
   }
 
+  /** files chosen with this phone's / computer's own chooser (gallery, Files, and on Android also Google Drive) */
+  function chooseLocal(list: FileList | null) {
+    setError(null)
+    const all = [...(list ?? [])]
+    if (!all.length) return
+    const ok = all.filter((f) => f.type === 'application/pdf' || f.type.startsWith('image/'))
+    if (!ok.length) return setError('Choose photos or PDFs of your documents.')
+    if (all.length > MAX_PICK) setError(`Only the first ${MAX_PICK} files are read this time; run Import again for the rest.`)
+    void read(ok.map((f, i) => ({ driveId: `local-${Date.now()}-${i}`, name: f.name, mime: f.type, size: f.size, local: f })))
+  }
+
   async function read(picked: PickedFile[]) {
+    // a picked folder: the photos and PDFs inside it (and its sub-folders)
+    const files: PickedFile[] = []
+    for (const p of picked) {
+      if (p.mime !== FOLDER_TYPE) {
+        files.push(p)
+        continue
+      }
+      try {
+        const inside = await filesInPickedFolder(p.driveId)
+        if (!inside.length) {
+          setError(`No photos or PDFs could be opened inside the folder “${p.name}”. Open the folder in Google’s window and tick the files instead.`)
+          continue
+        }
+        files.push(...inside)
+      } catch (e) {
+        if (google(e)) return
+        setError((e as Error).message)
+      }
+    }
     const known = knownDriveIds()
-    const fresh = picked.filter((p) => !known.has(p.driveId)).slice(0, MAX_PICK)
-    setSkippedKnown(picked.length - picked.filter((p) => !known.has(p.driveId)).length)
+    const fresh = files.filter((p) => p.local || !known.has(p.driveId))
+    setSkippedKnown(files.length - fresh.length)
+    if (fresh.length > MAX_PICK) setError(`Only the first ${MAX_PICK} files are read this time; run Import again for the rest.`)
+    fresh.splice(MAX_PICK)
     if (!fresh.length) {
-      setError('All the files you picked are already in DocVault.')
+      if (files.length) setError('All the files you picked are already in DocVault.')
       return
     }
     stop.current = false
@@ -86,7 +118,7 @@ export default function ImportPage() {
       keepOpen()
       setProgress({ done: i, total: fresh.length, name: p.name })
       try {
-        const blob = await readPickedFile(p.driveId)
+        const blob = p.local ?? (await readPickedFile(p.driveId))
         const { text, preview } = await readFile(blob, p.mime)
         out.push({ ...p, text, preview, unreadable: text.replace(/\s/g, '').length < 8 ? 'No words could be read from this file. Fill in the details yourself.' : null })
       } catch (e) {
@@ -140,7 +172,7 @@ export default function ImportPage() {
             amount: null,
             notes: null,
           },
-          files: r.files.map((f) => ({ driveId: f.driveId, name: f.name, label: f.label })),
+          files: r.files.map((f) => ({ driveId: f.driveId, name: f.name, label: f.label, file: f.local })),
         })
         done.push({ row: r, result })
       } catch (e) {
@@ -186,14 +218,17 @@ export default function ImportPage() {
     const made = outcomes.filter((o) => o.result?.documentId)
     const moved = outcomes.reduce((n, o) => n + (o.result?.moved ?? 0), 0)
     const copied = outcomes.reduce((n, o) => n + (o.result?.copied ?? 0), 0)
+    const uploaded = outcomes.reduce((n, o) => n + (o.result?.uploaded ?? 0), 0)
     return (
       <div className="mx-auto max-w-2xl space-y-6">
         <PageHeader title="Import finished" />
         <Panel>
           <div className="space-y-4 text-sm" data-testid="import-done">
             <Alert tone="success">
-              {plural(made.length, 'document')} added. {plural(moved, 'file')} renamed and moved into your DocVault folder
-              {copied ? `; ${plural(copied, 'file')} copied (someone else owns the original)` : ''}.
+              {plural(made.length, 'document')} added.
+              {moved ? ` ${plural(moved, 'file')} renamed and moved into your DocVault folder.` : ''}
+              {uploaded ? ` ${plural(uploaded, 'file')} from this device saved into your DocVault folder.` : ''}
+              {copied ? ` ${plural(copied, 'file')} copied (someone else owns the original).` : ''}
             </Alert>
             <ul className="divide-y divide-slate-100">
               {outcomes.map((o) => (
@@ -261,14 +296,15 @@ export default function ImportPage() {
           ))}
         </div>
         {error && <Alert>{error}</Alert>}
-        <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-lg backdrop-blur">
-          <p className="flex-1 text-sm text-slate-600">
+        {/* above the phone's bottom menu bar (lg: no bar) */}
+        <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-lg backdrop-blur lg:bottom-3">
+          <p className="w-full text-sm text-slate-600 sm:w-auto sm:flex-1">
             {plural(active.length, 'document')} with {plural(active.reduce((n, r) => n + r.files.length, 0), 'file')} will be filed. Skipped files stay where they are.
           </p>
-          <button type="button" className="btn-secondary" onClick={() => setPhase('start')}>
+          <button type="button" className="btn-secondary flex-1 sm:flex-none" onClick={() => setPhase('start')}>
             Cancel
           </button>
-          <button type="button" className="btn-primary" disabled={!active.length} onClick={() => void doImport()} data-testid="import-all">
+          <button type="button" className="btn-primary flex-[2] sm:flex-none" disabled={!active.length} onClick={() => void doImport()} data-testid="import-all">
             <FolderInput className="size-4" /> File {plural(active.length, 'document')}
           </button>
         </div>
@@ -306,16 +342,42 @@ export default function ImportPage() {
               <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" /> For Aadhaar, only the last 4 digits are kept unless you type the full number.
             </li>
           </ul>
-          <p className="rounded-xl border border-brand-100 bg-brand-50/60 p-3 text-slate-700">
-            <span className="font-medium text-slate-900">Tip: choose many at once.</span> In Google’s window, tick each file (or hold <kbd className="rounded border bg-white px-1">Ctrl</kbd> and
-            click). Open a folder and press <kbd className="rounded border bg-white px-1">Ctrl</kbd> + <kbd className="rounded border bg-white px-1">A</kbd> to choose everything in it. On a
-            phone, press and hold the first file, then tap the others.
-          </p>
+          <div className="rounded-xl border border-brand-100 bg-brand-50/60 p-3 text-slate-700">
+            <p className="font-medium text-slate-900">Choose many at once</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              <li>
+                <span className="font-medium">Whole folder:</span> in Google’s window, select a folder (for example “Documents”): everything in it is read.
+              </li>
+              <li>
+                <span className="font-medium">Several files:</span> tick each one, or hold <kbd className="rounded border bg-white px-1">Ctrl</kbd> and click.
+              </li>
+              <li>
+                <span className="font-medium">On a phone:</span> use “From this phone”: press and hold one file, then tap the others. On Android you can open Google Drive there
+                too. These are added to DocVault as new files; the originals stay where they were.
+              </li>
+            </ul>
+          </div>
           {!pickerReady && <Alert tone="warning">Import is not switched on for this DocVault yet. The person who runs DocVault needs to add Google’s file-picker key.</Alert>}
           {error && <Alert>{error}</Alert>}
-          <button type="button" className="btn-primary" disabled={!pickerReady} onClick={() => void choose()} data-testid="choose-files">
-            <FolderInput className="size-4" /> Choose files from Google Drive
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-primary" disabled={!pickerReady} onClick={() => void choose()} data-testid="choose-files">
+              <FolderInput className="size-4" /> Choose from Google Drive
+            </button>
+            <label className="btn-secondary cursor-pointer" data-testid="choose-local">
+              <Smartphone className="size-4" /> From this phone / computer
+              <input
+                type="file"
+                multiple
+                accept="image/*,application/pdf"
+                className="sr-only"
+                data-testid="local-files"
+                onChange={(e) => {
+                  chooseLocal(e.target.files)
+                  e.target.value = ''
+                }}
+              />
+            </label>
+          </div>
         </div>
       </Panel>
       {localPick && (
@@ -536,7 +598,7 @@ function LocalPicker({ onPicked, onClose }: { onPicked: (files: PickedFile[]) =>
   useEffect(() => {
     void fetch(`${GOOGLE_API}/picker-list`, { headers: { Authorization: `Bearer ${driveToken() ?? ''}` } })
       .then((r) => r.json())
-      .then((list) => setFiles(list.filter((f: { mimeType: string }) => PICK_TYPES.includes(f.mimeType))))
+      .then((list) => setFiles(list.filter((f: { mimeType: string }) => PICK_TYPES.includes(f.mimeType) || f.mimeType === FOLDER_TYPE)))
   }, [driveToken])
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" data-testid="local-picker">

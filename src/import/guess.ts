@@ -276,6 +276,8 @@ export interface PickedFile {
   name: string
   mime: string
   size: number | null
+  /** chosen on this phone / computer instead of in Drive: uploaded into DocVault when filed */
+  local?: File
 }
 export interface ReadFile extends PickedFile {
   text: string

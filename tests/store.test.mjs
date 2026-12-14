@@ -159,6 +159,25 @@ check('…the copy is in DocVault/Family/Vehicle, the original stays where it wa
 keyB = await keyFor('bhavesh@example.com')
 check('another account’s key cannot reach the picked files', (await new Drive(G, () => keyB).picked(front)) === null)
 
+console.log('\nImport: a whole picked folder, and files from the phone')
+const folderFile = async (name, folder) =>
+  (await (await fetch(`${G}/user-file`, { method: 'POST', body: JSON.stringify({ account: 'chitra@example.com', name, mimeType: name.endsWith('.pdf') ? 'application/pdf' : name.endsWith('.txt') ? 'text/plain' : 'image/jpeg', data: Buffer.from(name).toString('base64'), folder }) })).json()).id
+const inA = await folderFile('policy.pdf', 'Scans')
+await folderFile('pan.jpg', 'Scans')
+await folderFile('notes.txt', 'Scans')
+const scans = (await tree()).find((f) => f.account === 'chitra@example.com' && f.name === 'Scans').id
+check('before it is picked, nothing inside the folder can be seen', (await C.filesInFolder(scans)).length === 0)
+await grant(keyC, [scans])
+const inside = await C.filesInFolder(scans)
+check('a picked folder: its photos and PDFs are listed (not other files)', inside.map((f) => f.name).sort().join() === 'pan.jpg,policy.pdf', inside.map((f) => f.name).join())
+const viaFolder = await C.importDocument({ doc: { ...base, member_id: chitra, category_id: C.data.categories.find((c) => c.name === 'Insurance').id, type_id: null, title: 'Health policy' }, files: [{ driveId: inA, name: 'policy.pdf', label: null }] })
+check('a file from a picked folder is moved like a picked file', viaFolder.moved === 1 && pathOf(await tree(), inA) === 'DocVault/Chitra/Insurance/Health policy - policy.pdf')
+const phone = new File(['%PDF phone scan'], 'Scan 12-03.pdf', { type: 'application/pdf' })
+const fromPhone = await C.importDocument({ doc: { ...base, member_id: chitra, category_id: ident, type_id: null, title: 'Voter ID' }, files: [{ driveId: 'local-1', name: 'Scan 12-03.pdf', label: 'Front', file: phone }] })
+files = await tree()
+const up = C.data.files.find((f) => f.document_id === fromPhone.documentId)
+check('a file from the phone is uploaded into DocVault/Chitra/Identity with the new name', fromPhone.uploaded === 1 && pathOf(files, up.drive_file_id) === 'DocVault/Chitra/Identity/Voter ID (Front) - Scan 12-03.pdf', up && pathOf(files, up.drive_file_id))
+
 console.log('\nDelete everything (Delete my account)')
 keyB = await keyFor('bhavesh@example.com')
 const B2 = storeFor(() => keyB)

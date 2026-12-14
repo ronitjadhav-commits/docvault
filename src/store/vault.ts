@@ -13,12 +13,15 @@ import type { DocInput, FileRow } from '@/types'
 /** one document of an Import: its details and the Drive files the user picked for it */
 export interface ImportPlan {
   doc: DocInput
-  files: { driveId: string; name: string; label: string | null }[]
+  /** a Drive file (driveId), or a file chosen on this phone / computer (file: uploaded into DocVault) */
+  files: { driveId: string; name: string; label: string | null; file?: Blob }[]
 }
 export interface ImportResult {
   documentId: string | null
   moved: number
   copied: number
+  /** files from this phone / computer, uploaded into the DocVault folder */
+  uploaded: number
   /** files that were gone from Drive (or no longer allowed) when importing */
   missing: string[]
   /** files that were already in DocVault (imported before) */
@@ -213,6 +216,21 @@ export class VaultStore {
     return this.drive.download(driveId)
   }
 
+  /** Import, a picked folder: the photos and PDFs in it and its sub-folders (at most `limit`) */
+  async filesInFolder(folderId: string, limit = 50): Promise<{ driveId: string; name: string; mime: string; size: number | null }[]> {
+    const out: { driveId: string; name: string; mime: string; size: number | null }[] = []
+    const queue = [folderId]
+    for (let depth = 0; queue.length && depth < 200 && out.length < limit; depth++) {
+      const id = queue.shift()!
+      for (const f of await this.drive.children(id)) {
+        if (f.mimeType === 'application/vnd.google-apps.folder') queue.push(f.id)
+        else if (f.mimeType === 'application/pdf' || f.mimeType.startsWith('image/')) out.push({ driveId: f.id, name: f.name, mime: f.mimeType, size: f.size })
+        if (out.length >= limit) break
+      }
+    }
+    return out
+  }
+
   /** the Drive files DocVault already keeps (Import leaves these out) */
   knownDriveIds(): Set<string> {
     return new Set((this.data?.files ?? []).map((f) => f.drive_file_id).filter((x): x is string => !!x))
@@ -225,15 +243,22 @@ export class VaultStore {
   async importDocument(plan: ImportPlan): Promise<ImportResult> {
     if (!this.data) throw new Error('Your DocVault is locked. Open it again.')
     R.validateDocument(this.data, plan.doc)
-    const result: ImportResult = { documentId: null, moved: 0, copied: 0, missing: [], already: [] }
+    const result: ImportResult = { documentId: null, moved: 0, copied: 0, uploaded: 0, missing: [], already: [] }
     const known = this.knownDriveIds()
-    const todo = plan.files.filter((f) => (known.has(f.driveId) ? (result.already.push(f.name), false) : true))
+    const todo = plan.files.filter((f) => (!f.file && known.has(f.driveId) ? (result.already.push(f.name), false) : true))
     if (!todo.length) return result
     const folders = { ...this.data.folders }
     const done: { driveId: string; name: string; label: string | null; mime: string; size: number | null }[] = []
     for (const f of todo) {
       const place = R.placeOf(this.data, plan.doc, f.label, f.name)
       const folder = await this.folder(place.path, folders)
+      if (f.file) {
+        const mime = f.file.type || 'application/octet-stream'
+        const put = await this.drive.upload(f.file, place.name, mime, folder)
+        result.uploaded++
+        done.push({ driveId: put.id, name: f.name, label: f.label, mime, size: f.file.size })
+        continue
+      }
       const meta = await this.drive.picked(f.driveId)
       if (!meta || meta.trashed) {
         result.missing.push(f.name)

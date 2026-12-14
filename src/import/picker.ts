@@ -10,6 +10,7 @@ import type { PickedFile } from './guess'
 const KEY = import.meta.env.VITE_GOOGLE_PICKER_KEY ?? ''
 const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ''
 export const MAX_PICK = 50
+export const FOLDER_TYPE = 'application/vnd.google-apps.folder'
 export const PICK_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
 /** false until the platform owner has added the picker key (docs/setup.md) */
 export const pickerReady = isLocalGoogle || (!!KEY && !!CLIENT_ID)
@@ -48,7 +49,7 @@ export const preloadPicker = () => (isLocalGoogle || !pickerReady ? Promise.reso
 export async function pickFromDrive(token: string): Promise<PickedFile[] | null> {
   const picker = await loadPicker()
   return new Promise((ok) => {
-    const view = new picker.DocsView(picker.ViewId.DOCS).setMimeTypes(PICK_TYPES.join(',')).setIncludeFolders(true).setSelectFolderEnabled(false).setMode(picker.DocsViewMode.GRID)
+    const view = new picker.DocsView(picker.ViewId.DOCS).setMimeTypes(PICK_TYPES.join(',')).setIncludeFolders(true).setSelectFolderEnabled(true).setMode(picker.DocsViewMode.GRID)
     const shared = new picker.DocsView(picker.ViewId.DOCS).setMimeTypes(PICK_TYPES.join(',')).setOwnedByMe(false).setMode(picker.DocsViewMode.GRID)
     new picker.PickerBuilder()
       .addView(view)
