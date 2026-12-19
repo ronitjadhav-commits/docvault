@@ -6,6 +6,7 @@ import { GOOGLE_API, preloadGoogle, requestDriveAccess, revokeDriveAccess, type 
 import type { VaultData } from './rules.ts'
 import { VaultStore } from './vault.ts'
 import { setActiveVault } from '@/data/api'
+import { syncReminderDates } from '@/lib/reminders'
 
 /** the app locks itself after this long without use (docs/design-v3.md: 5 minutes) */
 const LOCK_MINUTES = 5
@@ -185,6 +186,13 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     },
     [store, lock, signOut],
   )
+
+  // reminders (if the person turned them on): the expiry dates only, a moment after the DocVault opens or changes
+  useEffect(() => {
+    if (status !== 'open' || !data) return
+    const t = window.setTimeout(() => void syncReminderDates(data).catch((e) => console.warn('reminder dates not sent', e)), 1500)
+    return () => window.clearTimeout(t)
+  }, [status, data])
 
   // long work the person started (Import reading 50 files) counts as use, so the app does not lock in the middle
   const keepOpen = useCallback(() => void (lastUse.current = Date.now()), [])

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
+import { turnOffPush } from '@/lib/reminders'
 import type { Profile } from '@/types'
 import { friendlyAuthError } from './authErrors'
 
@@ -167,6 +168,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signOut = useCallback(async (everywhere = false) => {
+    // reminders stop on this device: the next person to sign in here must not get them
+    await turnOffPush().catch(() => null)
     await supabase.auth.signOut({ scope: everywhere ? 'global' : 'local' })
   }, [])
 

@@ -1,6 +1,6 @@
 # DocVault Step 2: reminders, family sharing, Play Store (DRAFT, 19-12-2026)
 
-Status: **waiting for approval.** Nothing in this file is built yet.
+Status: section 1 (reminders) **approved and built 19-12-2026**. Sections 2–4 wait for approval.
 
 The promise does not change: documents and their details live only in each user's own Google Drive. Nobody else,
 including the admin, can see them.
@@ -13,20 +13,21 @@ including the admin, can see them.
 - Settings → **Reminders** → "Remind me before documents expire" (off by default).
 - When they turn it on, the app explains that **only expiry dates** go to the DocVault server. No document names,
   numbers or person names are sent.
-- Choices: when to remind (**30 days, 7 days, 1 day before**, and on the day), and **how** (phone notification, email,
-  or both).
+- Choices: when to remind (**30, 15, 7, 3, 1 days before** and on the day; default 30, 7, 1 and on the day), and
+  **how** (phone notification, email, or both).
 - A message reads: *"A document in DocVault expires on 05-01-2027. Open DocVault to see which one."* Tapping it opens
   the Expiring list, where the app (unlocked, on the device) shows which document it is.
 
 ### How it works
-- Every time the vault is opened or changed, the browser sends the server the list of expiry dates, each with a
-  random id that means nothing outside the user's own vault. Example: `{ id: "k3f9…", expires: 2027-01-05 }`.
+- Every time the vault is opened or changed, the browser sends the server the list of expiry dates, each with how
+  many documents expire that day, and nothing else: `[{ "d": "2027-01-05", "n": 2 }]` (no ids at all).
 - **Server, new tables** (one migration):
   - `reminder_dates`: user, random id, expiry date. Each user can only read and change their own rows.
   - `push_devices`: user, phone or browser push address. Removed on sign-out from that device.
   - `reminder_settings`: user, on or off, days before, phone and/or email.
-- **A daily job at 9:00 India time** (a Supabase scheduled function) finds the dates due today and sends a phone
-  notification (Web Push) and/or an email (the existing docvault8 Gmail sender, limit about 500 a day).
+- **An hourly job** (pg_cron → function `send-reminders`) sends each user's reminders on the first run after 9:00 in
+  their own time zone: a phone notification (Web Push) and/or an email (the docvault8 Gmail sender, about 500 a day).
+  Each step is recorded so it is never sent twice.
 - Turning reminders off, or deleting the account, removes every date for that user at once.
 - The phone needs a small **service worker** (a background script). On an iPhone, notifications work only after
   DocVault has been "Added to Home Screen" (iOS 16.4 or newer). Email works everywhere.
@@ -36,9 +37,9 @@ The server learns **that** a user has something expiring on a date, but never **
 This is the one exception to "the server knows nothing", and it is only switched on by the user.
 
 ### Setup needed from the platform owner
-- One new key pair for phone notifications (I make it on this computer; you paste the private half into Supabase
-  Secrets yourself).
-- Run the migration in the Supabase SQL Editor and turn on the daily schedule, as before.
+- Nothing secret to copy for notifications: the function makes its own key pair and keeps it in the Supabase Vault.
+- Run the migration, deploy the function, add the Gmail app password as a function secret (for email), run the
+  schedule script. Steps: docs/setup.md section 5.
 
 ---
 

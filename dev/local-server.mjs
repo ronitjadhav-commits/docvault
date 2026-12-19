@@ -459,6 +459,19 @@ export async function startLocal({ port = 54420, sample = false, quiet = false }
       if (url.pathname.startsWith('/auth/v1/')) return await auth(req, res, url, claims, raw)
       if (url.pathname.startsWith('/rest/v1/')) return await rest(req, res, url, claims, raw)
       if (url.pathname.startsWith('/__google/')) return await google(req, res, url, raw)
+      // pretend "send-reminders" function (the real one: supabase/functions/send-reminders, tested in tests/reminders.test.ts)
+      if (url.pathname === '/functions/v1/send-reminders' && req.method === 'POST') {
+        seen.push({ path: url.pathname, body: raw.toString('utf8') })
+        if (!claims?.sub) return send(res, 401, { ok: false, error: 'Please sign in again.' })
+        const { action } = JSON.parse(raw.toString() || '{}')
+        if (action === 'setup') return send(res, 200, { ok: true, publicKey: 'BLocalPretendKey' + 'A'.repeat(71) })
+        if (action === 'test') {
+          const start = (await svc(`select reminder_test_start($1) v`, [claims.sub])).rows[0].v
+          if (!start.ok) return send(res, 400, { ok: false, error: start.error })
+          return send(res, 200, { ok: true, pushed: 0, emailed: !!start.by_email })
+        }
+        return send(res, 400, { ok: false, error: 'Unknown action.' })
+      }
       if (url.pathname === '/__seen') return send(res, 200, seen)
       if (url.pathname === '/__sql' && req.method === 'POST') {
         const { sql, args } = JSON.parse(raw.toString())

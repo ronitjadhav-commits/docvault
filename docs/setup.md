@@ -49,5 +49,15 @@ Turn on 2-step verification on every account below first: they are the keys to t
    `npx wrangler pages deploy dist --project-name <name> --branch main`.
    `public/_headers` sets the strict browser rules (only DocVault's server and Google are allowed). Its `connect-src` names the Supabase project (`angyzsbzsegtloxbgzax.supabase.co`): a copy on another project must change it there.
 4. **GitHub**: public repository, with a licence (AGPL-3.0 suggested) and `SECURITY.md`. Never commit `.env.local`.
-5. Before announcing it: security review of the code, Supabase → Advisors (security), and a full try-out with a real
+5. **Expiry reminders** (optional; only dates reach the server, docs/step-2-design.md section 1). In Supabase:
+   - SQL Editor: the migration `20261219000200_reminders.sql` (with the others above).
+   - Edge Functions → Deploy a new function → **Via Editor** → name `send-reminders` → paste
+     `supabase/functions/send-reminders/index.ts` → Deploy. In its settings turn **off** "Enforce JWT verification"
+     (the function checks the sign-in or the run key itself).
+   - Edge Functions → Secrets (optional, for email reminders): `SMTP_PASS` = the Gmail app password of the sender
+     (`SMTP_USER` defaults to docvault8@gmail.com, `APP_URL` to https://docvault-app.pages.dev; a copy sets its own).
+     Without it, phone notifications still work and email is skipped.
+   - SQL Editor: run `supabase/setup/reminders-cron.sql` once (hourly run; change the project address in it for a copy).
+   - The Web Push keys are made by the function itself the first time someone turns notifications on.
+6. Before announcing it: security review of the code, Supabase → Advisors (security), and a full try-out with a real
    Gmail on a phone and a laptop.

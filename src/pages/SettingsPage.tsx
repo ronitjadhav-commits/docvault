@@ -7,8 +7,9 @@ import { useLoad } from '@/lib/useLoad'
 import { AccountSection } from '@/settings/AccountSection'
 import { DeleteAccount, DriveSettings } from '@/settings/DriveSettings'
 import { CategoriesSection, MembersSection } from '@/settings/ListsSections'
+import { RemindersSection } from '@/settings/RemindersSection'
 
-/** Settings: my account, the family, the lists, Google Drive, recent changes, delete my account. */
+/** Settings: my account, the family, the lists, reminders, Google Drive, recent changes, delete my account. */
 export default function SettingsPage() {
   const { hash } = useLocation()
 
@@ -26,6 +27,7 @@ export default function SettingsPage() {
         <AccountSection />
         <MembersSection />
         <CategoriesSection />
+        <RemindersSection />
         <DriveSettings />
         <RecentChanges />
         <DeleteAccount />

@@ -6,7 +6,7 @@ import { BrandMark } from '@/components/ui/Brand'
  * Privacy policy and terms (10-12-2026). Plain words; they describe exactly what the app does (docs/design-v3.md).
  * Not legal advice: have them read by someone who knows Indian law (DPDP Act 2023) when DocVault grows.
  */
-const UPDATED = '10-12-2026'
+const UPDATED = '19-12-2026'
 /** where people write with questions, complaints, account help and security problems */
 export const CONTACT_EMAIL = 'docvault8@gmail.com'
 const Mail = () => <a href={`mailto:${CONTACT_EMAIL}`} className="font-medium text-brand-700 hover:underline">{CONTACT_EMAIL}</a>
@@ -39,8 +39,11 @@ export function Privacy() {
       <h2>What DocVault’s server keeps</h2>
       <ul>
         <li>Your account: email address, name, when you signed up, whether 2-step login is on, and which Google account keeps your DocVault.</li>
-        <li>Error reports when the app breaks: the page, a short error text with any numbers removed, the app version and the browser. Never document content.</li>
-        <li>If you switch on reminders (coming later): only expiry dates with a random reference, no names, no numbers.</li>
+        <li>Error reports when the app breaks: the page, a short error text with any numbers removed, the app version and the browser. Never document content. They are deleted after 90 days.</li>
+        <li>
+          Only if you switch on reminders (Settings → Reminders): the expiry dates of your documents with how many expire on each date (no names, numbers, people or files), your reminder
+          choices and time zone, and the notification address of each phone or browser you turn notifications on. Turning reminders off deletes all of this.
+        </li>
       </ul>
       <p>These are used only to run DocVault. They are never sold or shared, and there are no ads, trackers or analytics.</p>
       <h2>Google user data</h2>
@@ -54,10 +57,11 @@ export function Privacy() {
       </p>
       <h2>Services DocVault uses</h2>
       <ul>
-        <li>Supabase (servers in Mumbai, India): accounts and error reports.</li>
+        <li>Supabase (servers in Mumbai, India): accounts, error reports and, if you switch them on, reminder dates.</li>
         <li>Cloudflare: delivers the website.</li>
         <li>Google: sign-in, and your own Google Drive for your documents.</li>
-        <li>Gmail: sends the sign-up and password emails.</li>
+        <li>Gmail: sends the sign-up and password emails, and reminder emails if you choose them.</li>
+        <li>Your phone’s own notification service (Google for Android and Chrome, Apple for iPhone, Mozilla for Firefox): delivers reminder notifications if you turn them on. The message is encrypted for your device.</li>
       </ul>
       <h2>Your rights</h2>
       <ul>

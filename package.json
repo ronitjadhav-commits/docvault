@@ -11,9 +11,10 @@
     "db:verify": "node supabase/tests/verify-db.mjs",
     "test:rules": "node tests/rules.test.ts",
     "test:store": "node tests/store.test.mjs",
-    "test": "npm run db:verify && npm run test:rules && npm run test:import && npm run test:store",
+    "test": "npm run db:verify && npm run test:rules && npm run test:import && npm run test:reminders && npm run test:store",
     "local": "node dev/local-server.mjs",
-    "test:import": "node tests/import.test.ts"
+    "test:import": "node tests/import.test.ts",
+    "test:reminders": "node tests/reminders.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",

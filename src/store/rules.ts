@@ -129,6 +129,18 @@ export function expiring(v: VaultData, days = 30, today = todayIST()): DocRow[] 
     .sort((a, b) => (a.expiry_date ?? '').localeCompare(b.expiry_date ?? '') || a.title.localeCompare(b.title))
 }
 
+/**
+ * Reminders (opt-in, docs/step-2-design.md): what the server may know: the expiry dates of current documents from
+ * today on, each with how many documents expire that day. No ids, names, types, people or numbers.
+ */
+export function reminderDates(v: VaultData, today = todayIST()): { d: string; n: number }[] {
+  const counts = new Map<string, number>()
+  for (const doc of v.documents) {
+    if (doc.status === 'current' && doc.expiry_date && doc.expiry_date >= today) counts.set(doc.expiry_date, (counts.get(doc.expiry_date) ?? 0) + 1)
+  }
+  return [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([d, n]) => ({ d, n }))
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // history
 // ---------------------------------------------------------------------------------------------------------------------
