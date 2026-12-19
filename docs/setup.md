@@ -24,6 +24,7 @@ Turn on 2-step verification on every account below first: they are the keys to t
 
 1. **Supabase** (personal Gmail): new project, region Mumbai.
    - `npx supabase link --project-ref <ref>` then `npx supabase db push`
+     (or paste each file of `supabase/migrations/` into the SQL Editor, oldest first, and run it)
    - Authentication → Sign In / Providers: Email on (confirm email on), **Google on** (client ID + secret from step 3).
    - Authentication → Multi-Factor: TOTP on.
    - Authentication → URL Configuration: Site URL `https://<name>.pages.dev`; Redirect URLs `https://<name>.pages.dev/**`.

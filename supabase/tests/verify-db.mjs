@@ -103,6 +103,11 @@ check('a user cannot read error reports', (await as(A, () => all(`select * from 
 for (let i = 0; i < 40; i++) await as(B, () => db.query(`select report_error('/', 'loop')`))
 check('at most 30 reports an hour per account', (await one(`select count(*)::int c from error_reports where user_id = $1`, [B])).c === 30)
 check('signed-out visitors cannot report', await asAnon(() => db.query(`select report_error('/', 'x')`)).then(() => false, () => true))
+await db.query(`insert into error_reports (user_id, page, message, occurred_at) values ($1, '/old', 'old', now() - interval '91 days'), ($1, '/recent', 'recent', now() - interval '89 days')`, [A])
+await as(A, () => db.query(`select report_error('/', 'new')`))
+const kept = (await all(`select page from error_reports where user_id = $1`, [A])).map((r) => r.page)
+check('reports older than 90 days are removed', !kept.includes('/old') && kept.includes('/recent') && kept.length === 3, JSON.stringify(kept))
+await db.query(`delete from error_reports where user_id = $1 and page in ('/recent', '/')`, [A])
 
 // ---------------------------------------------------------------------------
 console.log('\nAdmin page')
